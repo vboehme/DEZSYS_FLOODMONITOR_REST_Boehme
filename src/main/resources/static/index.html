@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>Hochwasser-Fruehwarnsystem</title>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background: #f5f7fa; color: #222; }
+        .panel { background: #fff; padding: 15px; border-radius: 8px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+        .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+        label { display: block; font-size: 12px; font-weight: bold; margin-bottom: 4px; }
+        input, select, button { padding: 7px 10px; border-radius: 4px; border: 1px solid #ccc; }
+        button { background: #1d4ed8; color: #fff; border: none; cursor: pointer; }
+        button:hover { background: #1e40af; }
+        #loading { display: none; color: #1d4ed8; font-weight: bold; margin-top: 8px; }
+        #errorBox { display: none; background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 4px; margin-top: 8px; }
+        table { width: 100%; border-collapse: collapse; background: #fff; }
+        th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; font-size: 14px; }
+        th { background: #eff6ff; }
+        .badge { padding: 3px 8px; border-radius: 12px; color: #fff; font-weight: bold; font-size: 12px; }
+        .lvl-NORMAL { background: #16a34a; }
+        .lvl-WARNING { background: #ea580c; }
+        .lvl-CRITICAL { background: #dc2626; }
+        .lvl-UNKNOWN { background: #6b7280; }
+    </style>
+</head>
+<body>
+<h1>Hochwasser-Fruehwarnsystem</h1>
+
+<div class="panel">
+    <div class="controls">
+        <div>
+            <label for="stationSelect">Messstation</label>
+            <select id="stationSelect"></select>
+        </div>
+        <div>
+            <label for="formatSelect">Format</label>
+            <select id="formatSelect">
+                <option value="application/json">JSON</option>
+                <option value="application/xml">XML</option>
+            </select>
+        </div>
+        <div>
+            <label for="levelFilter">Warnstufe</label>
+            <select id="levelFilter">
+                <option value="">Alle</option>
+                <option value="NORMAL">NORMAL</option>
+                <option value="WARNING">WARNING</option>
+                <option value="CRITICAL">CRITICAL</option>
+                <option value="UNKNOWN">UNKNOWN</option>
+            </select>
+        </div>
+        <div>
+            <label for="fromInput">Von (ISO-8601)</label>
+            <input type="text" id="fromInput" placeholder="2026-05-01T00:00:00Z">
+        </div>
+        <div>
+            <label for="toInput">Bis (ISO-8601)</label>
+            <input type="text" id="toInput" placeholder="2026-05-01T23:59:59Z">
+        </div>
+        <div>
+            <label>&nbsp;</label>
+            <button id="refreshBtn">Aktualisieren</button>
+        </div>
+        <div>
+            <label for="autoRefresh">Auto-Refresh (10s)</label>
+            <input type="checkbox" id="autoRefresh" checked>
+        </div>
+    </div>
+    <div id="loading">Lade Daten...</div>
+    <div id="errorBox"></div>
+</div>
+
+<div class="panel">
+    <h3>Aktueller Messwert</h3>
+    <div id="latestBox">Noch keine Daten geladen.</div>
+</div>
+
+<div class="panel">
+    <h3>Historische Messwerte</h3>
+    <table>
+        <thead>
+        <tr>
+            <th>Station</th>
+            <th>Zeitpunkt</th>
+            <th>Wasserstand (cm)</th>
+            <th>Durchfluss (m³/s)</th>
+            <th>Niederschlag (mm/h)</th>
+            <th>Akku (%)</th>
+            <th>Status</th>
+            <th>Warnstufe</th>
+        </tr>
+        </thead>
+        <tbody id="historyBody"></tbody>
+    </table>
+</div>
+
+<script>
+    function getAcceptHeader() {
+        return $("#formatSelect").val();
+    }
+
+    function showError(msg) {
+        $("#errorBox").text(msg).show();
+    }
+
+    function clearError() {
+        $("#errorBox").hide().text("");
+    }
+
+    function badgeHtml(level) {
+        const safe = ["NORMAL", "WARNING", "CRITICAL", "UNKNOWN"].includes(level) ? level : "UNKNOWN";
+        return `<span class="badge lvl-${safe}">${safe}</span>`;
+    }
+
+    function parseMeasurementsResponse(data, accept) {
+        if (accept === "application/xml") {
+            const xmlDoc = typeof data === "string" ? $.parseXML(data) : data;
+            const items = [];
+            $(xmlDoc).find("item, measurement").each(function () {
+                const $el = $(this);
+                if ($el.find("stationId").length > 0) {
+                    items.push({
+                        stationId: $el.find("stationId").text(),
+                        timestamp: $el.find("timestamp").text(),
+                        waterLevel: parseFloat($el.find("waterLevel").text()),
+                        flowRate: parseFloat($el.find("flowRate").text()),
+                        rainfall: parseFloat($el.find("rainfall").text()),
+                        batteryLevel: parseInt($el.find("batteryLevel").text(), 10),
+                        status: $el.find("status").text(),
+                        warningLevel: $el.find("warningLevel").text()
+                    });
+                }
+            });
+            return items;
+        }
+        return Array.isArray(data) ? data : (data ? [data] : []);
+    }
+
+    function parseStationsResponse(data, accept) {
+        if (accept === "application/xml") {
+            const xmlDoc = typeof data === "string" ? $.parseXML(data) : data;
+            const stations = [];
+            $(xmlDoc).find("item, station").each(function () {
+                const $el = $(this);
+                if ($el.find("id").length > 0 && $el.find("name").length > 0) {
+                    stations.push({
+                        id: $el.find("id").text(),
+                        name: $el.find("name").text()
+                    });
+                }
+            });
+            return stations;
+        }
+        return Array.isArray(data) ? data : [];
+    }
+
+    function loadStations() {
+        const accept = getAcceptHeader();
+        return $.ajax({
+            url: "/api/v1/stations",
+            method: "GET",
+            headers: { "Accept": accept }
+        }).done(function (data) {
+            const stations = parseStationsResponse(data, accept);
+            const $sel = $("#stationSelect");
+            const currentVal = $sel.val();
+            $sel.empty();
+            stations.forEach(s => {
+                $sel.append(`<option value="${s.id}">${s.id} – ${s.name}</option>`);
+            });
+            if (currentVal && stations.some(s => s.id === currentVal)) {
+                $sel.val(currentVal);
+            }
+        });
+    }
+
+    function loadStationData() {
+        const stationId = $("#stationSelect").val();
+        if (!stationId) return;
+        const accept = getAcceptHeader();
+
+        clearError();
+        $("#loading").show();
+
+        const latestReq = $.ajax({
+            url: `/api/v1/stations/${encodeURIComponent(stationId)}/measurements/latest`,
+            method: "GET",
+            headers: { "Accept": accept }
+        });
+
+        const params = {};
+        if ($("#levelFilter").val()) params.warningLevel = $("#levelFilter").val();
+        if ($("#fromInput").val().trim()) params.from = $("#fromInput").val().trim();
+        if ($("#toInput").val().trim()) params.to = $("#toInput").val().trim();
+
+        const historyReq = $.ajax({
+            url: `/api/v1/stations/${encodeURIComponent(stationId)}/measurements`,
+            method: "GET",
+            data: params,
+            headers: { "Accept": accept }
+        });
+
+        $.when(latestReq, historyReq).done(function (latestRes, historyRes) {
+            const latestList = parseMeasurementsResponse(latestRes[0], accept);
+            if (latestList.length > 0) {
+                const m = latestList[0];
+                $("#latestBox").html(
+                    `<strong>${m.stationId}</strong> | Zeit: ${m.timestamp} | Wasserstand: <strong>${m.waterLevel} cm</strong> | ` +
+                    `Durchfluss: ${m.flowRate} m³/s | Niederschlag: ${m.rainfall} mm/h | Akku: ${m.batteryLevel}% | ` +
+                    `Status: ${m.status} | ${badgeHtml(m.warningLevel)}`
+                );
+            }
+
+            const rows = parseMeasurementsResponse(historyRes[0], accept);
+            const $tbody = $("#historyBody");
+            $tbody.empty();
+            rows.slice().reverse().forEach(m => {
+                $tbody.append(`
+                        <tr>
+                            <td>${m.stationId}</td>
+                            <td>${m.timestamp}</td>
+                            <td>${m.waterLevel}</td>
+                            <td>${m.flowRate}</td>
+                            <td>${m.rainfall}</td>
+                            <td>${m.batteryLevel}</td>
+                            <td>${m.status}</td>
+                            <td>${badgeHtml(m.warningLevel)}</td>
+                        </tr>
+                    `);
+            });
+        }).fail(function (xhr) {
+            let message = `Fehler (${xhr.status})`;
+            if (xhr.responseText) {
+                try {
+                    const jsonErr = JSON.parse(xhr.responseText);
+                    if (jsonErr.message) message = `${xhr.status}: ${jsonErr.message}`;
+                } catch (e) {
+                    const xmlMatch = xhr.responseText.match(/<message>(.*?)<\/message>/);
+                    if (xmlMatch) message = `${xhr.status}: ${xmlMatch[1]}`;
+                }
+            }
+            showError(message);
+        }).always(function () {
+            $("#loading").hide();
+        });
+    }
+
+    $(function () {
+        loadStations().always(loadStationData);
+
+        $("#refreshBtn, #stationSelect, #formatSelect, #levelFilter").on("change click", function (e) {
+            if (e.target.id === "formatSelect") {
+                loadStations().always(loadStationData);
+            } else {
+                loadStationData();
+            }
+        });
+
+        setInterval(function () {
+            if ($("#autoRefresh").is(":checked")) {
+                loadStationData();
+            }
+        }, 10000);
+    });
+</script>
+</body>
+</html>

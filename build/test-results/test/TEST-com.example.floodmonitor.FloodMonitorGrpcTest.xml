@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.floodmonitor.FloodMonitorGrpcTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-15T14:03:09" hostname="VALENTIN_TGM" time="0.43">
+  <properties/>
+  <testcase name="listStationsAndDistinguishOmittedIsActiveFromFalse()" classname="com.example.floodmonitor.FloodMonitorGrpcTest" time="0.389"/>
+  <testcase name="unknownStationReturnsNotFound()" classname="com.example.floodmonitor.FloodMonitorGrpcTest" time="0.013"/>
+  <testcase name="invalidPeriodReturnsInvalidArgument()" classname="com.example.floodmonitor.FloodMonitorGrpcTest" time="0.009"/>
+  <testcase name="subscriptionDeliversNewMeasurementsOnly()" classname="com.example.floodmonitor.FloodMonitorGrpcTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
